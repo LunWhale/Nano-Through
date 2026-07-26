@@ -21,6 +21,7 @@ from nano_through.core.budget import CallBudget
 from nano_through.core.job import JobRunner
 from nano_through.core.parts import PRESETS, PartSpec, parts_from_json, parts_to_json, validate_parts
 from nano_through.core.psd_export import export_psd
+from nano_through.core.reconstruct import report_from_job_dir
 from nano_through.i18n import available_locales, t
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -309,7 +310,12 @@ def export_current() -> str:
             layers.append((p.name, Image.open(fp)))
     if not layers:
         return "no final layers yet"
-    return str(export_psd(layers, r.work_dir / "export.psd", canvas_size=r.source.size))
+    path = export_psd(layers, r.work_dir / "export.psd", canvas_size=r.source.size)
+    try:
+        recon = report_from_job_dir(r.work_dir, r.source)
+        return f"{path}\nreconstruction max_diff={recon.get('max_diff')} mean={recon.get('mean_diff')} bad={recon.get('bad_pixels_gt_threshold')}"
+    except Exception as exc:  # noqa: BLE001
+        return f"{path}\nreconstruction error: {exc}"
 
 
 def set_locale(code: str):

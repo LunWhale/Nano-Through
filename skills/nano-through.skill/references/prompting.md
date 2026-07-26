@@ -1,38 +1,45 @@
 # Prompting Nano Banana-class editors
 
-## Hard truths
+## Hard truths (from paid experiments)
 
 - Natural language is a **soft** constraint.
-- Models will merge similar materials (all blue fabric → one blob).
-- Models will redraw “complete garments” even when asked for one panel.
+- Models merge similar materials (all blue fabric → one blob).
+- Models redraw “complete garments” even when asked for one panel.
+- Models may rescale/recenter; always **register** onto the visible anchor.
 - Post-processing cannot invent missing topology.
 
-## Pass A (isolation)
+## Pass A — isolation (`mask_prompt`)
 
 Must include:
 
-- exact part identity + material
-- flat chroma background (#00FF00 default)
-- same canvas size/position; no crop/recenter/mirror
-- explicit exclusions
+- exact part identity + material keywords
+- flat chroma background (`#00FF00` default)
+- same canvas size/position; no crop/recenter/mirror/text
+- explicit exclusions of neighboring parts
 
-Use `mask_prompt(part)`.
-
-## Pass B (completion)
+## Pass B — completion (`complete_prompt` / `hidden_panel_prompt`)
 
 Must include:
 
 - immutable visible anchor language
 - single-component / expected count
-- hidden continuation only
+- hidden continuation only (behind occluders)
 - exclusions of sibling panels
 - chroma background + canvas fidelity
 
-Use `complete_prompt(part)` or `hidden_panel_prompt` for single panels.
-Second reference image: isolated target pixels; optional red frame **outside** target with prompt forbidding copying guides.
+**Inputs order:** (1) full source context (2) visible anchor or framed single-panel reference.
+
+Optional second-reference framing: red box **outside** target with prompt forbidding copying guides (E009-v2 protocol).
 
 ## What not to do
 
 - “Extract everything blue”
-- Multi-object laundry lists in one call under tight budget
-- Asking for full character recolor
+- Multi-object laundry lists under tight budget
+- Full character recolor
+- Asking for three disconnected panels in one call without anchor evidence
+
+## Code entry points
+
+- `nano_through.core.prompts.mask_prompt`
+- `nano_through.core.prompts.complete_prompt`
+- `nano_through.core.prompts.hidden_panel_prompt`
