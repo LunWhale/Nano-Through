@@ -24,6 +24,7 @@ from PIL import Image
 
 from .budget import CallBudget
 from .chroma import remove_chroma
+from .align import align_b_to_a
 from .contract import GenerationManifest, build_hidden_corridor, evaluate_candidate, protect_and_clip
 from .parts import PartSpec, validate_parts
 from .prompts import complete_prompt, mask_prompt
@@ -210,6 +211,13 @@ class JobRunner:
             cand = cand.resize((w, h), Image.LANCZOS)
 
         vis = np.asarray(anchor)[..., 3] > 8
+        aligned, iou = align_b_to_a(vis.astype(np.uint8), np.asarray(cand))
+        rec["registration_iou"] = round(float(iou), 4)
+        if aligned is not None:
+            cand = Image.fromarray(aligned, "RGBA")
+            self._emit("register", part.name, iou=rec["registration_iou"])
+        else:
+            self._emit("register_fail", part.name, iou=rec["registration_iou"])
         allowed = build_hidden_corridor(vis, part.completion_radius)
         exp = part.expected_components
         if exp is None:
