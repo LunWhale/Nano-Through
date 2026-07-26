@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "nano-through"
+version = "0.1.0"
+description = "Low-completion conceptual toolkit for supervised Live2D-oriented layer extraction with Nano Banana-class image models."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "Nano-Through contributors" }]
+keywords = ["live2d", "layer-extraction", "nano-banana", "gradio", "comfyui"]
+dependencies = [
+  "gradio>=4.0",
+  "numpy>=1.24",
+  "opencv-python-headless>=4.8",
+  "Pillow>=10.0",
+  "requests>=2.31",
+  "psd-tools>=1.9",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=7.0"]
+
+[project.scripts]
+nano-through = "nano_through.webui.app:main"
+
+[tool.setuptools.packages.find]
+include = ["nano_through*"]
+
+[tool.setuptools.package-data]
+nano_through = ["i18n/*.json"]

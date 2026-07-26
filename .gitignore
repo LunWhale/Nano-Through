@@ -1,0 +1,17 @@
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+*.egg-info/
+dist/
+build/
+jobs/
+output/
+.env
+.DS_Store
+*.psd
+budget.json
+provider.json
+.idea/
+.vscode/

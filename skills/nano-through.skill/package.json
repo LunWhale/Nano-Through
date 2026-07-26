@@ -1,0 +1,6 @@
+{
+  "name": "nano-through",
+  "version": "0.1.0",
+  "description": "Supervised Live2D-oriented layer extraction skill for Nano Banana-class APIs",
+  "license": "MIT"
+}
