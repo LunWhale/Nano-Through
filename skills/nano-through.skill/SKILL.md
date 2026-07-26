@@ -37,6 +37,7 @@ Layer planning: `references/layer-planning.md`.
 | Accept/reject candidates | `references/generation-contract.md` |
 | User asks why quality fails | `references/lessons-from-e009.md` |
 | Mid-run supervision | `references/operator-directives.md` |
+| Full runbook | `references/supervision-runbook.md` |
 
 ## Preconditions
 
@@ -46,6 +47,20 @@ Layer planning: `references/layer-planning.md`.
 4. Pillow, numpy, opencv-python-headless, requests, gradio, psd-tools installed (`pip install -e .`).
 
 ## Agent workflow (mandatory order)
+
+### 0. Preferred agent command
+
+```bash
+python skills/nano-through.skill/scripts/supervise_job.py \
+  --image /path/to/source.png \
+  --preset "witch semantic (30)" \
+  --budget 20
+# add --live --api-key ... only after estimate + user approval
+```
+
+Use WebUI (`nano-through`) when the human wants buttons, galleries, and mid-run pause/skip.
+
+
 
 ### 1. Configure endpoints
 
@@ -131,6 +146,7 @@ Name layers with PartSpec names; preserve z-order.
 | `scripts/check_provider.py` | Validate config fields; no paid call |
 | `scripts/estimate_cost.py` | Print call/cost estimate from plan JSON |
 | `scripts/run_dry_job.py` | Offline dry-run through JobRunner |
+| `scripts/supervise_job.py` | **Primary agent entry**: estimate, probe, dry/live run, snapshots, gate report |
 | `scripts/validate_plan.py` | validate_parts + component sanity |
 
 Run with the Nano-Through package on `PYTHONPATH` or after `pip install -e .`.

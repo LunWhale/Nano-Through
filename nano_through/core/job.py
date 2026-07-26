@@ -1,11 +1,12 @@
-"""Supervised job runner.
+"""Supervised job runner with operator directives and optional vision QC.
 
 Design constraints from failed E009 experiments:
-- Hard CallBudget; create_attempts default 1.
+- Hard CallBudget; create_attempts default 1 at provider layer.
 - Save raw provider bytes before any clip.
 - Source pixels win on visible anchors.
 - Contract rejection is terminal for that logical task under current budget.
-- Mid-run directives can pause / skip / force-stop without auto-retry storms.
+- Mid-run directives: pause / skip / stop / note without auto-retry storms.
+- Vision model is assistive only (plan critique / reject captions), never a pass gate.
 """
 from __future__ import annotations
 
@@ -17,6 +18,8 @@ from enum import Enum
 from pathlib import Path
 from typing import Any, Callable
 
+import cv2
+import numpy as np
 from PIL import Image
 
 from .budget import CallBudget
@@ -37,7 +40,6 @@ class JobState(str, Enum):
 
 @dataclass
 class Directive:
-    """Operator mid-run intervention."""
     action: str  # pause | resume | skip | stop | note
     part: str = ""
     message: str = ""
@@ -53,9 +55,12 @@ class JobRunner:
     source: Image.Image
     bg_key: str = "green"
     size_label: str = ""
+    vision_qc: Callable[[Image.Image, str, dict], str] | None = None
     directives: list[Directive] = field(default_factory=list)
     state: JobState = JobState.IDLE
     results: dict[str, Any] = field(default_factory=dict)
+    events: list[dict[str, Any]] = field(default_factory=list)
+    current_part: str = ""
 
     def __post_init__(self) -> None:
         self.work_dir = Path(self.work_dir)
@@ -67,10 +72,18 @@ class JobRunner:
             w, h = self.source.size
             self.size_label = f"{w}x{h}"
         self.source.save(self.work_dir / "source.png")
+        self._emit("init", f"parts={len(self.parts)} size={self.size_label}")
+
+    def _emit(self, kind: str, message: str, **extra: Any) -> None:
+        ev = {"ts": time.time(), "kind": kind, "message": message, **extra}
+        self.events.append(ev)
+        with (self.work_dir / "events.jsonl").open("a", encoding="utf-8") as f:
+            f.write(json.dumps(ev, ensure_ascii=False) + "\n")
 
     def push_directive(self, action: str, part: str = "", message: str = "") -> None:
         self.directives.append(Directive(action=action, part=part, message=message))
-        (self.work_dir / "directives.jsonl").open("a").write(
+        self._emit("directive", action, part=part, detail=message)
+        (self.work_dir / "directives.jsonl").open("a", encoding="utf-8").write(
             json.dumps({"action": action, "part": part, "message": message, "ts": time.time()})
             + "\n"
         )
@@ -90,9 +103,19 @@ class JobRunner:
 
     def _wait_if_paused(self) -> None:
         while self.state == JobState.PAUSED:
-            time.sleep(0.2)
+            time.sleep(0.15)
         if self.state == JobState.STOPPED:
             raise RuntimeError("job stopped by operator")
+
+    def snapshot(self) -> dict[str, Any]:
+        return {
+            "state": self.state.value,
+            "current_part": self.current_part,
+            "budget": self.budget.summary(),
+            "events_tail": self.events[-20:],
+            "results": self.results,
+            "work_dir": str(self.work_dir),
+        }
 
     def run(self, *, do_mask: bool = True, do_complete: bool = True) -> dict[str, Any]:
         self.state = JobState.RUNNING
@@ -100,29 +123,53 @@ class JobRunner:
         try:
             for part in sorted(self.parts, key=lambda p: p.z):
                 self._wait_if_paused()
+                self.current_part = part.name
                 if self._consume_skip(part.name):
                     summary["parts"][part.name] = {"status": "skipped"}
+                    self._emit("skip", part.name)
+                    self._persist_partial(summary)
                     continue
-                summary["parts"][part.name] = self._run_one(part, do_mask=do_mask, do_complete=do_complete)
+                self._emit("part_start", part.name)
+                summary["parts"][part.name] = self._run_one(
+                    part, do_mask=do_mask, do_complete=do_complete
+                )
+                self._emit("part_end", part.name, status=summary["parts"][part.name].get("status"))
+                self._persist_partial(summary)
             self.state = JobState.COMPLETED
+            self._emit("done", "completed")
         except Exception as exc:  # noqa: BLE001
-            self.state = JobState.FAILED
+            if self.state != JobState.STOPPED:
+                self.state = JobState.FAILED
             summary["error"] = str(exc)
+            self._emit("error", str(exc))
+        self.current_part = ""
         summary["budget"] = self.budget.summary()
         summary["state"] = self.state.value
-        (self.work_dir / "summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2))
+        summary["events"] = self.events[-50:]
+        (self.work_dir / "summary.json").write_text(
+            json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
         self.results = summary
         return summary
+
+    def _persist_partial(self, summary: dict[str, Any]) -> None:
+        summary["budget"] = self.budget.summary()
+        summary["state"] = self.state.value
+        summary["current_part"] = self.current_part
+        (self.work_dir / "summary.json").write_text(
+            json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
+        self.results = dict(summary)
 
     def _run_one(self, part: PartSpec, *, do_mask: bool, do_complete: bool) -> dict[str, Any]:
         rec: dict[str, Any] = {"name": part.name}
         w, h = self.source.size
         src_bytes = _png(self.source)
 
-        # Pass A — visible isolation
         if do_mask:
             prompt_a = mask_prompt(part, self.bg_key)
             self.budget.reserve(1, part=part.name, phase="mask")
+            self._emit("api_call", f"mask:{part.name}")
             raw_a = self.edit_fn(
                 "image_nanoBanana2", src_bytes, prompt_a, size=self.size_label, quality="high"
             )
@@ -146,9 +193,9 @@ class JobRunner:
             rec["final"] = str(self.work_dir / "final" / f"{part.name}.png")
             return rec
 
-        # Pass B — hidden completion with dual reference
         prompt_b = complete_prompt(part, self.bg_key)
         self.budget.reserve(1, part=part.name, phase="complete")
+        self._emit("api_call", f"complete:{part.name}")
         raw_b = self.edit_fn(
             "image_nanoBanana2",
             src_bytes,
@@ -162,15 +209,10 @@ class JobRunner:
         if cand.size != (w, h):
             cand = cand.resize((w, h), Image.LANCZOS)
 
-        import numpy as np
-
-        vis = (np.asarray(anchor)[..., 3] > 8)
+        vis = np.asarray(anchor)[..., 3] > 8
         allowed = build_hidden_corridor(vis, part.completion_radius)
-        # Derive expected components from anchor if not set
         exp = part.expected_components
         if exp is None:
-            import cv2
-
             n, _, stats, _ = cv2.connectedComponentsWithStats(vis.astype("uint8"), 8)
             exp = max(1, sum(int(stats[i, cv2.CC_STAT_AREA]) >= 8 for i in range(1, n)))
 
@@ -184,8 +226,6 @@ class JobRunner:
             hidden_allowed=allowed,
             visible_anchor=vis,
         )
-        raw_eval = evaluate_candidate(cand, anchor, manifest)
-        # temporary loosen for raw outside check
         raw_manifest = GenerationManifest(
             name=part.name,
             expected_components=exp,
@@ -201,10 +241,22 @@ class JobRunner:
         final_eval = evaluate_candidate(controlled, anchor, manifest)
         rec["final_contract"] = final_eval
         controlled.save(self.work_dir / "final" / f"{part.name}.png")
+        # three-bg review sheet
+        try:
+            _three_bg(controlled).save(self.work_dir / "review" / f"{part.name}_three_bg.png")
+        except Exception:  # noqa: BLE001
+            pass
         rec["final"] = str(self.work_dir / "final" / f"{part.name}.png")
         rec["status"] = "accepted" if final_eval["ok"] else "rejected"
+        if not final_eval["ok"] and self.vision_qc is not None:
+            try:
+                rec["vision_qc"] = self.vision_qc(controlled, part.name, final_eval)
+                self._emit("vision_qc", part.name, detail=str(rec["vision_qc"])[:240])
+            except Exception as exc:  # noqa: BLE001
+                rec["vision_qc_error"] = str(exc)
         (self.work_dir / "debug" / f"{part.name}_contract.json").write_text(
-            json.dumps({"raw": raw_eval, "final": final_eval}, ensure_ascii=False, indent=2)
+            json.dumps({"raw": raw_eval, "final": final_eval}, ensure_ascii=False, indent=2),
+            encoding="utf-8",
         )
         return rec
 
@@ -213,3 +265,25 @@ def _png(im: Image.Image) -> bytes:
     buf = io.BytesIO()
     im.save(buf, "PNG")
     return buf.getvalue()
+
+
+def _three_bg(image: Image.Image) -> Image.Image:
+    rgba = image.convert("RGBA")
+    scale = min(1.0, 480 / max(rgba.size))
+    thumb = rgba.resize((round(rgba.width * scale), round(rgba.height * scale)), Image.LANCZOS)
+    tw, th = thumb.size
+    from PIL import ImageDraw
+
+    sheet = Image.new("RGB", (tw * 3, th), "white")
+    checker = Image.new("RGB", (tw, th), "white")
+    draw = ImageDraw.Draw(checker)
+    for yy in range(0, th, 24):
+        for xx in range(0, tw, 24):
+            if (xx // 24 + yy // 24) % 2:
+                draw.rectangle((xx, yy, xx + 23, yy + 23), fill=(190, 190, 190))
+    for i, bg in enumerate(
+        (Image.new("RGB", (tw, th), "white"), Image.new("RGB", (tw, th), "black"), checker)
+    ):
+        bg.paste(thumb, (0, 0), thumb)
+        sheet.paste(bg, (i * tw, 0))
+    return sheet

@@ -192,11 +192,59 @@ class NanoThroughExportPsd:
         return (str(out),)
 
 
+
+
+class NanoThroughProbeImage:
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {"required": {
+            "base_url": ("STRING", {"default": "https://api.wuyinkeji.com"}),
+            "api_key": ("STRING", {"default": ""}),
+            "task_type": ("STRING", {"default": "image_nanoBanana2"}),
+        }}
+
+    RETURN_TYPES = ("STRING",)
+    RETURN_NAMES = ("probe_json",)
+    FUNCTION = "run"
+    CATEGORY = "nano-through"
+
+    def run(self, base_url: str, api_key: str, task_type: str):
+        from nano_through.api.probe import probe_image_api
+        from nano_through.api.providers import ProviderConfig
+        import json
+        r = probe_image_api(ProviderConfig(base_url=base_url, api_key=api_key, task_type=task_type))
+        return (json.dumps(r, ensure_ascii=False, indent=2),)
+
+
+class NanoThroughVisionCritique:
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {"required": {
+            "image": ("IMAGE",),
+            "plan_json": ("STRING", {"multiline": True}),
+            "vision_endpoint": ("STRING", {"default": ""}),
+            "vision_api_key": ("STRING", {"default": ""}),
+            "model": ("STRING", {"default": "gpt-4o-mini"}),
+        }}
+
+    RETURN_TYPES = ("STRING",)
+    RETURN_NAMES = ("critique",)
+    FUNCTION = "run"
+    CATEGORY = "nano-through"
+
+    def run(self, image, plan_json: str, vision_endpoint: str, vision_api_key: str, model: str):
+        from nano_through.api.vision import VisionConfig, critique_plan
+        pil = _tensor_to_pil(image)
+        cfg = VisionConfig(endpoint=vision_endpoint, api_key=vision_api_key, model=model)
+        return (critique_plan(cfg, plan_json, image=pil),)
+
 NODE_CLASS_MAPPINGS = {
     "NanoThroughLoadPreset": NanoThroughLoadPreset,
     "NanoThroughEstimateCost": NanoThroughEstimateCost,
     "NanoThroughExtractLayers": NanoThroughExtractLayers,
     "NanoThroughExportPsd": NanoThroughExportPsd,
+    "NanoThroughProbeImage": NanoThroughProbeImage,
+    "NanoThroughVisionCritique": NanoThroughVisionCritique,
 }
 
 NODE_DISPLAY_NAME_MAPPINGS = {
@@ -204,4 +252,6 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "NanoThroughEstimateCost": "Nano-Through Estimate Cost",
     "NanoThroughExtractLayers": "Nano-Through Extract Layers",
     "NanoThroughExportPsd": "Nano-Through Export PSD",
+    "NanoThroughProbeImage": "Nano-Through Probe Image API",
+    "NanoThroughVisionCritique": "Nano-Through Vision Critique",
 }

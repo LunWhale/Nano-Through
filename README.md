@@ -45,6 +45,15 @@ export NANO_THROUGH_API_KEY="..."   # optional for dry-run
 nano-through                        # Gradio UI
 ```
 
+Agent supervision entry (estimate → probe → dry/live job → gate report):
+
+```bash
+python skills/nano-through.skill/scripts/supervise_job.py \
+  --image /path/to/source.png --preset "witch semantic (30)" --budget 20 --max-parts 3
+# paid run after approval:
+#   ... --live --api-key "$NANO_THROUGH_API_KEY" --vision-qc-rejects
+```
+
 Dry-run job (no network):
 
 ```bash

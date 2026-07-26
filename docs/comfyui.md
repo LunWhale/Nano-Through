@@ -31,3 +31,8 @@ NanoThroughLoadPreset → plan_json ─┘
 NanoThroughLoadPreset → NanoThroughEstimateCost
 NanoThroughExtractLayers → NanoThroughExportPsd
 ```
+
+## Additional nodes
+
+- **Probe Image API** — structural probe, no generation create
+- **Vision Critique** — OpenAI-compatible vision plan review (separate vendor spend)

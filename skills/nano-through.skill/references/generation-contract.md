@@ -4,37 +4,37 @@
 
 | Stage | Role |
 |-------|------|
-| Prompt + dual refs | Soft guidance |
-| Legal corridor | Geometric allowance for hidden pixels |
-| protect_and_clip | Source-pixel authority + illegal zeroing |
-| evaluate_candidate | **Gate** — may only reject, never invent OK topology |
+| Prompt + dual refs | Soft guidance only |
+| Legal corridor `build_hidden_corridor` | Geometric allowance for hidden pixels |
+| `protect_and_clip` | Source-pixel authority + illegal zeroing |
+| `evaluate_candidate` | **Gate** — may only reject |
 
-## Recommended thresholds
+## Metrics (`evaluate_candidate`)
 
-| Metric | Raw candidate | Final after protect/clip |
-|--------|---------------|---------------------------|
-| outside_allowed_fraction | ≤ 0.05 | = 0 |
-| visible_coverage | ≥ 0.50 (raw) | ≥ 0.90–0.98 |
+| Metric | Typical raw | Typical final |
+|--------|-------------|----------------|
+| outside_allowed_fraction | ≤ 0.05 | = 0.0 |
+| visible_coverage | ≥ 0.50 | ≥ 0.90–0.98 |
 | components | = expected | = expected |
 | material_contamination | ≤ 0.12 | ≤ 0.12 |
 | border_pixels | 0 | 0 |
 
-## Single-panel hidden growth (E009-v2 style)
+`expected_components` should be computed from the visible anchor when the plan leaves it `null`.
 
-When completing one panel:
+## Single-panel growth (optional stricter gate)
 
-- `generated_hidden_pixels` ≥ threshold (e.g. 4000)
-- `hidden_growth_ratio` in [0.20, 2.50]
-- `hidden_touch_pixels` ≥ 100 (connectivity to anchor)
+Used in E009-v2 style experiments:
 
-## protect_and_clip guarantees
-
-- Visible anchor RGB/A from source/anchor image
-- Generated pixels outside corridor removed
-- **Does not** split merged components or restore missing panels
+- generated_hidden_pixels ≥ threshold
+- hidden_growth_ratio ∈ [0.20, 2.50]
+- hidden_touch_pixels ≥ 100 (dilation connectivity to anchor)
 
 ## On reject
 
-1. Save raw, keyed, aligned, controlled, metrics JSON
-2. Do not retry same logical task automatically
-3. Next experiment must change task decomposition or inputs — not luck
+1. Keep `raw/`, `final/`, `debug/*_contract.json`, `review/*_three_bg.png`
+2. No automatic re-create
+3. Next step = change decomposition/inputs, not luck
+
+## Implementation
+
+See `nano_through/core/contract.py` and `nano_through/core/job.py`.
